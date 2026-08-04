@@ -64,6 +64,13 @@ func Transpile(sql string, from, to keywords.SQLDialect) (string, error) {
 
 	// Apply rules for this dialect pair.
 	rules := rulesFor(from, to)
+	// The reserved-word set and quote style are target-dialect properties, so
+	// they are computed once for all statements.
+	reserved := reservedWordsForDialect(to)
+	quote := '"'
+	if to == keywords.DialectMySQL {
+		quote = '`'
+	}
 	for _, stmt := range tree.Statements {
 		for _, rule := range rules {
 			if err := rule(stmt); err != nil {
@@ -72,7 +79,7 @@ func Transpile(sql string, from, to keywords.SQLDialect) (string, error) {
 		}
 		// Mark identifiers that must be quoted in the target dialect so the
 		// formatter emits them quoted (e.g. PG reserved words like ORDER/USER).
-		quoteReservedIdentifiers(stmt, to)
+		quoteReservedIdentifiers(stmt, reserved, quote)
 	}
 
 	// Format each statement and join with ";\n".
@@ -83,34 +90,76 @@ func Transpile(sql string, from, to keywords.SQLDialect) (string, error) {
 	return strings.Join(parts, ";\n"), nil
 }
 
-// quoteReservedIdentifiers walks a statement and marks every Identifier whose
-// name is a reserved word in the target dialect (or that was quoted in the
-// source) with Quoted=true, so rendering wraps it in double quotes.
+// quoteReservedIdentifiers walks a statement and sets the quote character of
+// every Identifier that must be quoted in the target dialect: identifiers that
+// were quoted in the source, identifiers whose name (or table qualifier) is a
+// reserved word in the target dialect, and the table qualifier of a qualified
+// asterisk (t.*) when the qualifier itself must be quoted. The quote character
+// is the target dialect's identifier quote: double quote for PostgreSQL,
+// backtick for MySQL.
+//
+// Quoting is applied per node: when any part of a qualified identifier is
+// quoted, both the table qualifier and the name render quoted (e.g.
+// t.`order` renders as "t"."order" for PostgreSQL). In PostgreSQL, quoted
+// identifiers are case-sensitive while unquoted ones are folded to lower
+// case, so a mixed-case table qualifier that is rendered quoted only matches
+// a schema that preserves the exact case. Quoting an identifier that needs
+// no quoting is always harmless.
 //
 // The reserved-word set for the target dialect is the official keyword list
 // (see reservedWordsForDialect); the shared keyword tables alone are not
-// sufficient because they omit reserved words such as USER in PostgreSQL.
-// This is a rendering-only concern: parsing behavior is never changed here.
-func quoteReservedIdentifiers(stmt ast.Statement, to keywords.SQLDialect) {
-	reserved := reservedWordsForDialect(to)
-	ast.Inspect(stmt, func(n ast.Node) bool {
-		if ident, ok := n.(*ast.Identifier); ok {
-			if ident.Quoted || reserved[strings.ToUpper(ident.Name)] {
-				ident.Quoted = true
+// sufficient because they omit reserved words such as USER in PostgreSQL and
+// most of the official MySQL 8.0 reserved list. This is a rendering-only
+// concern: parsing behavior is never changed here.
+func quoteReservedIdentifiers(stmt ast.Statement, reserved map[string]bool, quote rune) {
+	if reserved == nil {
+		// No target-dialect reserved set: identifiers keep whatever quoting
+		// the parser preserved from the source.
+		return
+	}
+	// ColumnDef nodes are stored by value in the statement, so the walker
+	// below cannot mutate them; restyle their source quote character
+	// directly (e.g. CREATE TABLE t (`MyCol` INT) → "MyCol" for PostgreSQL).
+	if create, ok := stmt.(*ast.CreateTableStatement); ok {
+		for i := range create.Columns {
+			if create.Columns[i].Quote != 0 {
+				create.Columns[i].Quote = quote
 			}
+		}
+	}
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		ident, ok := n.(*ast.Identifier)
+		if !ok {
+			return true
+		}
+		// The asterisk of a qualified asterisk (t.*) is never quoted itself,
+		// but its table qualifier may need quoting.
+		if ident.Name == "*" {
+			if ident.Quote != 0 || reserved[strings.ToUpper(ident.Table)] {
+				ident.Quote = quote
+			}
+			return true
+		}
+		if ident.Quote != 0 || reserved[strings.ToUpper(ident.Name)] ||
+			reserved[strings.ToUpper(ident.Table)] {
+			ident.Quote = quote
 		}
 		return true
 	})
 }
 
-// pgReservedWords is the official PostgreSQL reserved keyword list. It is
-// used for render-time quoting decisions because the shared keyword tables
-// omit many PG reserved words (e.g. USER, DEFAULT, PRIMARY — see IsReserved
-// probes). Quoting an identifier that is reserved in the target dialect is
-// always safe, so this set is deliberately complete rather than minimal.
+// pgReservedWords is the official PostgreSQL reserved keyword list (all 77
+// entries of the PostgreSQL keyword table's "reserved" category, including
+// AND — unreachable as an identifier in practice, but kept for completeness).
+// It is used for render-time quoting decisions because the shared keyword
+// tables omit many PG reserved words (e.g. USER, DEFAULT, PRIMARY — see
+// IsReserved probes). Quoting an identifier that is reserved in the target
+// dialect is always safe, so this set is deliberately complete rather than
+// minimal.
 var pgReservedWords = map[string]bool{
-	"ALL": true, "ANALYSE": true, "ANALYZE": true, "ANY": true, "ARRAY": true,
-	"AS": true, "ASC": true, "ASYMMETRIC": true, "BOTH": true, "CASE": true,
+	"ALL": true, "AND": true, "ANALYSE": true, "ANALYZE": true, "ANY": true,
+	"ARRAY": true,
+	"AS":    true, "ASC": true, "ASYMMETRIC": true, "BOTH": true, "CASE": true,
 	"CAST": true, "CHECK": true, "COLLATE": true, "COLUMN": true,
 	"CONSTRAINT": true, "CREATE": true, "CURRENT_CATALOG": true,
 	"CURRENT_DATE": true, "CURRENT_ROLE": true, "CURRENT_TIME": true,
@@ -129,17 +178,88 @@ var pgReservedWords = map[string]bool{
 	"WHEN": true, "WHERE": true, "WINDOW": true, "WITH": true,
 }
 
+// mysqlReservedWords is the official MySQL 8.0 reserved keyword list. The
+// shared keyword tables omit most of it (a probe of the 261-word official list
+// found only 70 marked reserved), so a dedicated rendering-only set is used.
+// Backtick-quoting an identifier is always valid in MySQL, so this set is
+// deliberately complete rather than minimal.
+var mysqlReservedWords = map[string]bool{
+	"ACCESSIBLE": true, "ADD": true, "ALL": true, "ALTER": true, "ANALYZE": true,
+	"AND": true, "AS": true, "ASC": true, "ASENSITIVE": true, "BEFORE": true,
+	"BETWEEN": true, "BIGINT": true, "BINARY": true, "BLOB": true, "BOTH": true,
+	"BY": true, "CALL": true, "CASCADE": true, "CASE": true, "CHANGE": true,
+	"CHAR": true, "CHARACTER": true, "CHECK": true, "COLLATE": true,
+	"COLUMN": true, "CONDITION": true, "CONSTRAINT": true, "CONTINUE": true,
+	"CONVERT": true, "CREATE": true, "CROSS": true, "CUBE": true,
+	"CUME_DIST": true, "CURRENT_DATE": true, "CURRENT_TIME": true,
+	"CURRENT_TIMESTAMP": true, "CURRENT_USER": true, "CURSOR": true,
+	"DATABASE": true, "DATABASES": true, "DAY_HOUR": true,
+	"DAY_MICROSECOND": true, "DAY_MINUTE": true, "DAY_SECOND": true,
+	"DEC": true, "DECIMAL": true, "DECLARE": true, "DEFAULT": true,
+	"DELAYED": true, "DELETE": true, "DENSE_RANK": true, "DESC": true,
+	"DESCRIBE": true, "DETERMINISTIC": true, "DISTINCT": true,
+	"DISTINCTROW": true, "DIV": true, "DOUBLE": true, "DROP": true, "DUAL": true,
+	"EACH": true, "ELSE": true, "ELSEIF": true, "EMPTY": true, "ENCLOSED": true,
+	"ESCAPED": true, "EXCEPT": true, "EXISTS": true, "EXIT": true,
+	"EXPLAIN": true, "FALSE": true, "FETCH": true, "FIRST_VALUE": true,
+	"FLOAT": true, "FLOAT4": true, "FLOAT8": true, "FOR": true, "FORCE": true,
+	"FOREIGN": true, "FROM": true, "FULLTEXT": true, "FUNCTION": true,
+	"GENERATED": true, "GET": true, "GRANT": true, "GROUP": true,
+	"GROUPING": true, "GROUPS": true, "HAVING": true, "HIGH_PRIORITY": true,
+	"HOUR_MICROSECOND": true, "HOUR_MINUTE": true, "HOUR_SECOND": true,
+	"IF": true, "IGNORE": true, "IN": true, "INDEX": true, "INFILE": true,
+	"INNER": true, "INOUT": true, "INSENSITIVE": true, "INSERT": true,
+	"INT": true, "INT1": true, "INT2": true, "INT3": true, "INT4": true,
+	"INT8": true, "INTEGER": true, "INTERVAL": true, "INTO": true,
+	"IO_AFTER_GTIDS": true, "IO_BEFORE_GTIDS": true, "IS": true, "ITERATE": true,
+	"JOIN": true, "JSON_TABLE": true, "KEY": true, "KEYS": true, "KILL": true,
+	"LAG": true, "LAST_VALUE": true, "LATERAL": true, "LEAD": true,
+	"LEADING": true, "LEAVE": true, "LEFT": true, "LIKE": true, "LIMIT": true,
+	"LINEAR": true, "LINES": true, "LOAD": true, "LOCALTIME": true,
+	"LOCALTIMESTAMP": true, "LOCK": true, "LONG": true, "LONGBLOB": true,
+	"LONGTEXT": true, "LOOP": true, "LOW_PRIORITY": true, "MASTER_BIND": true,
+	"MASTER_SSL_VERIFY_SERVER_CERT": true, "MATCH": true, "MAXVALUE": true,
+	"MEDIUMBLOB": true, "MEDIUMINT": true, "MEDIUMTEXT": true,
+	"MIDDLEINT": true, "MINUTE_MICROSECOND": true, "MINUTE_SECOND": true,
+	"MOD": true, "MODIFIES": true, "NATURAL": true, "NOT": true,
+	"NO_WRITE_TO_BINLOG": true, "NTH_VALUE": true, "NTILE": true, "NULL": true,
+	"NUMERIC": true, "OF": true, "ON": true, "OPTIMIZE": true,
+	"OPTIMIZER_COSTS": true, "OPTION": true, "OPTIONALLY": true, "OR": true,
+	"ORDER": true, "OUT": true, "OUTER": true, "OUTFILE": true, "OVER": true,
+	"PARTITION": true, "PERCENT_RANK": true, "PRECISION": true, "PRIMARY": true,
+	"PROCEDURE": true, "PURGE": true, "RANGE": true, "RANK": true, "READ": true,
+	"READS": true, "READ_WRITE": true, "REAL": true, "RECURSIVE": true,
+	"REFERENCES": true, "REGEXP": true, "RELEASE": true, "RENAME": true,
+	"REPEAT": true, "REPLACE": true, "REQUIRE": true, "RESIGNAL": true,
+	"RESTRICT": true, "RETURN": true, "REVOKE": true, "RIGHT": true,
+	"RLIKE": true, "ROW": true, "ROWS": true, "ROW_NUMBER": true,
+	"SCHEMA": true, "SCHEMAS": true, "SECOND_MICROSECOND": true, "SELECT": true,
+	"SENSITIVE": true, "SEPARATOR": true, "SET": true, "SHOW": true,
+	"SIGNAL": true, "SMALLINT": true, "SPATIAL": true, "SPECIFIC": true,
+	"SQL": true, "SQLEXCEPTION": true, "SQLSTATE": true, "SQLWARNING": true,
+	"SQL_BIG_RESULT": true, "SQL_CALC_FOUND_ROWS": true, "SQL_SMALL_RESULT": true,
+	"SSL": true, "STARTING": true, "STORED": true, "STRAIGHT_JOIN": true,
+	"SYSTEM": true, "TABLE": true, "TERMINATED": true, "THEN": true,
+	"TINYBLOB": true, "TINYINT": true, "TINYTEXT": true, "TO": true,
+	"TRAILING": true, "TRIGGER": true, "TRUE": true, "UNDO": true,
+	"UNION": true, "UNIQUE": true, "UNLOCK": true, "UNSIGNED": true,
+	"UPDATE": true, "USAGE": true, "USE": true, "USING": true, "UTC_DATE": true,
+	"UTC_TIME": true, "UTC_TIMESTAMP": true, "VALUES": true, "VARBINARY": true,
+	"VARCHAR": true, "VARCHARACTER": true, "VARYING": true, "VIRTUAL": true,
+	"WHEN": true, "WHERE": true, "WHILE": true, "WINDOW": true, "WITH": true,
+	"WRITE": true, "XOR": true, "YEAR_MONTH": true, "ZEROFILL": true,
+}
+
 // reservedWordsForDialect returns the render-time reserved-word lookup set for
 // the given target dialect. Dialects without a dedicated set return nil, in
-// which case only identifiers that were quoted in the source are marked.
+// which case only identifiers that were quoted in the source are marked. The
+// returned set is read-only: callers must not mutate it.
 func reservedWordsForDialect(to keywords.SQLDialect) map[string]bool {
 	switch to {
 	case keywords.DialectPostgreSQL:
-		set := make(map[string]bool, len(pgReservedWords))
-		for w := range pgReservedWords {
-			set[w] = true
-		}
-		return set
+		return pgReservedWords
+	case keywords.DialectMySQL:
+		return mysqlReservedWords
 	default:
 		return nil
 	}

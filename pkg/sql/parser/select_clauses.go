@@ -287,7 +287,7 @@ func (p *Parser) parseJoinCondition(joinType string, isNatural, isApply bool) (a
 			if !p.isIdentifier() {
 				return nil, p.expectedError("column name in USING")
 			}
-			usingColumns = append(usingColumns, &ast.Identifier{Name: p.currentToken.Token.Value})
+			usingColumns = append(usingColumns, &ast.Identifier{Name: p.currentToken.Token.Value, Quote: p.currentToken.Token.Quote})
 			p.advance()
 			if !p.isType(models.TokenTypeComma) {
 				break

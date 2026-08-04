@@ -73,23 +73,36 @@ func (a AST) SQL() string {
 // identifiers (or quoted identifiers whose quotes are preserved in the AST).
 // Re-escaping here would be redundant and could introduce double-quoting bugs.
 //
-// Identifiers that were quoted in the source (Identifier.Quoted) are always
-// re-quoted so the quoting survives the round trip; without this, reserved
-// words (e.g. MySQL `order`) would be emitted bare and corrupt the query.
+// Identifiers that were quoted in the source (Identifier.Quote != 0) are
+// always re-quoted with the same quote character so the quoting survives the
+// round trip; without this, reserved words (e.g. MySQL `order`) would be
+// emitted bare and corrupt the query. The asterisk of a qualified asterisk
+// (t.*) is never quoted itself.
 func (i *Identifier) SQL() string {
 	if i == nil {
 		return ""
 	}
-	if i.Quoted {
+	if i.Name == "*" {
 		if i.Table != "" {
-			return quoteIdentifier(i.Table) + "." + quoteIdentifier(i.Name)
+			return i.renderPart(i.Table) + ".*"
 		}
-		return quoteIdentifier(i.Name)
+		return "*"
 	}
 	if i.Table != "" {
-		return safeIdentifier(i.Table) + "." + safeIdentifier(i.Name)
+		return i.renderPart(i.Table) + "." + i.renderPart(i.Name)
 	}
-	return safeIdentifier(i.Name)
+	return i.renderPart(i.Name)
+}
+
+// renderPart renders one identifier part, quoted with the node's quote
+// character when the identifier was quoted in the source, otherwise through
+// safeIdentifier (which double-quotes only when the name contains characters
+// unsafe to emit bare).
+func (i *Identifier) renderPart(name string) string {
+	if i.Quote != 0 {
+		return quoteIdentifierWith(name, i.Quote)
+	}
+	return safeIdentifier(name)
 }
 
 // safeIdentifier returns the identifier unchanged if it contains only safe
@@ -109,7 +122,24 @@ func safeIdentifier(name string) string {
 
 // quoteIdentifier double-quotes an identifier with proper escaping.
 func quoteIdentifier(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+	return quoteIdentifierWith(name, '"')
+}
+
+// quoteIdentifierWith wraps an identifier in the given quote character,
+// doubling any occurrence of the quote character inside the name. The quote
+// character is a rune so the identifier's source quote style (double quote,
+// backtick, or SQL Server bracket) is preserved.
+func quoteIdentifierWith(name string, quote rune) string {
+	q := string(quote)
+	return q + strings.ReplaceAll(name, q, q+q) + q
+}
+
+// QuoteIdentifier wraps an identifier in the given quote character, doubling
+// any occurrence of the quote character inside the name. Exported for
+// renderers outside this package (e.g. the formatter's column definition
+// rendering) that need to re-quote names with their source quote style.
+func QuoteIdentifier(name string, quote rune) string {
+	return quoteIdentifierWith(name, quote)
 }
 
 // escapeStringLiteral escapes a string for safe inclusion in a single-quoted

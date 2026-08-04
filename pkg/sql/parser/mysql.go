@@ -217,7 +217,7 @@ func (p *Parser) parseReplaceStatement() (ast.Statement, error) {
 			if !p.isIdentifier() {
 				return nil, p.expectedError("column name")
 			}
-			columns = append(columns, &ast.Identifier{Name: p.currentToken.Token.Value})
+			columns = append(columns, &ast.Identifier{Name: p.currentToken.Token.Value, Quote: p.currentToken.Token.Quote})
 			p.advance()
 			if !p.isType(models.TokenTypeComma) {
 				break

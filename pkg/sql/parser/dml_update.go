@@ -48,6 +48,7 @@ func (p *Parser) parseUpdateStatement() (ast.Statement, error) {
 			return nil, p.expectedError("column name")
 		}
 		columnName := p.currentToken.Token.Value
+		columnQuote := p.currentToken.Token.Quote
 		p.advance()
 
 		if !p.isType(models.TokenTypeEq) {
@@ -79,7 +80,7 @@ func (p *Parser) parseUpdateStatement() (ast.Statement, error) {
 		}
 
 		// Create update expression
-		columnExpr := &ast.Identifier{Name: columnName}
+		columnExpr := &ast.Identifier{Name: columnName, Quote: columnQuote}
 		updateExpr := ast.UpdateExpression{
 			Column: columnExpr,
 			Value:  expr,

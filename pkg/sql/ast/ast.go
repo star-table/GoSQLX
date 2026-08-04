@@ -112,10 +112,10 @@ func nodifyExpressions(exprs []Expression) []Node {
 
 // Identifier represents a column or table name
 type Identifier struct {
-	Name   string
-	Table  string          // Optional table qualifier
-	Quoted bool            // True if the identifier was quoted in the source (backtick, double-quote, or bracket)
-	Pos    models.Location // Source position of this identifier (1-based line and column)
+	Name  string
+	Table string          // Optional table qualifier
+	Quote rune            // Quote character used in the source: 0 = unquoted, '"', '`' or '[' for quoted
+	Pos   models.Location // Source position of this identifier (1-based line and column)
 }
 
 func (i *Identifier) expressionNode()     {}

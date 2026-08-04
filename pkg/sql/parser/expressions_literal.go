@@ -157,7 +157,7 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		// Non-reserved keywords (TARGET, SOURCE, etc.) can also be used as identifiers
 		identPos := p.currentLocation()
 		identName := p.currentToken.Token.Value
-		identQuoted := p.currentToken.Token.Quote != 0
+		identQuote := p.currentToken.Token.Quote
 		p.advance()
 
 		// Check for function call (identifier followed by parentheses)
@@ -181,7 +181,7 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		}
 
 		// Handle regular identifier or qualified identifier (table.column or table.*)
-		ident := &ast.Identifier{Name: identName, Quoted: identQuoted, Pos: identPos}
+		ident := &ast.Identifier{Name: identName, Quote: identQuote, Pos: identPos}
 
 		// Check for qualified identifier (table.column) or qualified asterisk (table.*)
 		if p.isType(models.TokenTypePeriod) {
@@ -190,21 +190,25 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 				// Handle table.* (qualified asterisk).
 				// Both TokenTypeAsterisk and TokenTypeMul represent '*'.
 				ident = &ast.Identifier{
-					Table:  ident.Name,
-					Name:   "*",
-					Quoted: identQuoted,
-					Pos:    identPos,
+					Table: ident.Name,
+					Name:  "*",
+					Quote: identQuote,
+					Pos:   identPos,
 				}
 				p.advance()
 			} else if p.isIdentifier() || p.isNonReservedKeyword() {
 				// Handle table.column (qualified identifier).
 				// isNonReservedKeyword covers reserved words valid as column
 				// names after a dot, e.g. table.KEY, schema.INDEX, alias.VIEW.
+				quote := identQuote
+				if p.currentToken.Token.Quote != 0 {
+					quote = p.currentToken.Token.Quote
+				}
 				ident = &ast.Identifier{
-					Table:  ident.Name,
-					Name:   p.currentToken.Token.Value,
-					Quoted: identQuoted || p.currentToken.Token.Quote != 0,
-					Pos:    identPos,
+					Table: ident.Name,
+					Name:  p.currentToken.Token.Value,
+					Quote: quote,
+					Pos:   identPos,
 				}
 				p.advance()
 			} else {

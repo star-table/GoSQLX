@@ -359,7 +359,7 @@ func (p *Parser) parseOneTimeTravelClause() (*ast.TimeTravelClause, error) {
 			value = v
 		} else if p.currentToken.Token.Value != "" &&
 			!p.isType(models.TokenTypeRParen) && !p.isType(models.TokenTypeComma) {
-			value = &ast.Identifier{Name: p.currentToken.Token.Value}
+			value = &ast.Identifier{Name: p.currentToken.Token.Value, Quote: p.currentToken.Token.Quote}
 			p.advance()
 		} else {
 			return nil, err

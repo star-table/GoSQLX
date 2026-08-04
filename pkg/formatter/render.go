@@ -1451,9 +1451,19 @@ func onConflictSQL(oc *ast.OnConflict) string {
 }
 
 // columnDefSQL renders a column definition.
+// columnDefName renders a column definition's name, re-quoting it with the
+// quote character that was used in the source (if any) so quoted column names
+// keep their quoting through a round trip (e.g. MySQL `MyCol`).
+func columnDefName(c *ast.ColumnDef) string {
+	if c.Quote != 0 {
+		return ast.QuoteIdentifier(c.Name, c.Quote)
+	}
+	return c.Name
+}
+
 func columnDefSQL(c *ast.ColumnDef) string {
 	var sb strings.Builder
-	sb.WriteString(c.Name)
+	sb.WriteString(columnDefName(c))
 	sb.WriteString(" ")
 	sb.WriteString(c.Type)
 	for _, con := range c.Constraints {
