@@ -165,6 +165,12 @@ var (
 		},
 	}
 
+	setStmtPool = sync.Pool{
+		New: func() interface{} {
+			return &SetStatement{}
+		},
+	}
+
 	replaceStmtPool = sync.Pool{
 		New: func() interface{} {
 			return &ReplaceStatement{
@@ -593,6 +599,8 @@ func releaseStatement(stmt Statement) {
 		PutDescribeStatement(s)
 	case *UnsupportedStatement:
 		PutUnsupportedStatement(s)
+	case *SetStatement:
+		PutSetStatement(s)
 	case *ReplaceStatement:
 		PutReplaceStatement(s)
 	case *AlterStatement:
@@ -812,6 +820,23 @@ func PutUnsupportedStatement(stmt *UnsupportedStatement) {
 	stmt.RawSQL = ""
 
 	unsupportedStmtPool.Put(stmt)
+}
+
+// GetSetStatement gets a SetStatement from the pool.
+func GetSetStatement() *SetStatement {
+	return setStmtPool.Get().(*SetStatement)
+}
+
+// PutSetStatement returns a SetStatement to the pool.
+func PutSetStatement(stmt *SetStatement) {
+	if stmt == nil {
+		return
+	}
+
+	stmt.Kind = ""
+	stmt.RawSQL = ""
+
+	setStmtPool.Put(stmt)
 }
 
 // GetAlterStatement gets an AlterStatement from the pool.
