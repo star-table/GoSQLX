@@ -70,6 +70,9 @@ func Transpile(sql string, from, to keywords.SQLDialect) (string, error) {
 				return "", fmt.Errorf("rewrite: %w", err)
 			}
 		}
+		// Mark identifiers that must be quoted in the target dialect so the
+		// formatter emits them quoted (e.g. PG reserved words like ORDER/USER).
+		quoteReservedIdentifiers(stmt, to)
 	}
 
 	// Format each statement and join with ";\n".
@@ -78,4 +81,66 @@ func Transpile(sql string, from, to keywords.SQLDialect) (string, error) {
 		parts = append(parts, formatter.FormatStatement(stmt, ast.CompactStyle()))
 	}
 	return strings.Join(parts, ";\n"), nil
+}
+
+// quoteReservedIdentifiers walks a statement and marks every Identifier whose
+// name is a reserved word in the target dialect (or that was quoted in the
+// source) with Quoted=true, so rendering wraps it in double quotes.
+//
+// The reserved-word set for the target dialect is the official keyword list
+// (see reservedWordsForDialect); the shared keyword tables alone are not
+// sufficient because they omit reserved words such as USER in PostgreSQL.
+// This is a rendering-only concern: parsing behavior is never changed here.
+func quoteReservedIdentifiers(stmt ast.Statement, to keywords.SQLDialect) {
+	reserved := reservedWordsForDialect(to)
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		if ident, ok := n.(*ast.Identifier); ok {
+			if ident.Quoted || reserved[strings.ToUpper(ident.Name)] {
+				ident.Quoted = true
+			}
+		}
+		return true
+	})
+}
+
+// pgReservedWords is the official PostgreSQL reserved keyword list. It is
+// used for render-time quoting decisions because the shared keyword tables
+// omit many PG reserved words (e.g. USER, DEFAULT, PRIMARY — see IsReserved
+// probes). Quoting an identifier that is reserved in the target dialect is
+// always safe, so this set is deliberately complete rather than minimal.
+var pgReservedWords = map[string]bool{
+	"ALL": true, "ANALYSE": true, "ANALYZE": true, "ANY": true, "ARRAY": true,
+	"AS": true, "ASC": true, "ASYMMETRIC": true, "BOTH": true, "CASE": true,
+	"CAST": true, "CHECK": true, "COLLATE": true, "COLUMN": true,
+	"CONSTRAINT": true, "CREATE": true, "CURRENT_CATALOG": true,
+	"CURRENT_DATE": true, "CURRENT_ROLE": true, "CURRENT_TIME": true,
+	"CURRENT_TIMESTAMP": true, "CURRENT_USER": true, "DEFAULT": true,
+	"DEFERRABLE": true, "DESC": true, "DISTINCT": true, "DO": true, "ELSE": true,
+	"END": true, "EXCEPT": true, "FALSE": true, "FETCH": true, "FOR": true,
+	"FOREIGN": true, "FROM": true, "GRANT": true, "GROUP": true, "HAVING": true,
+	"IN": true, "INITIALLY": true, "INTERSECT": true, "INTO": true,
+	"LATERAL": true, "LEADING": true, "LIMIT": true, "LOCALTIME": true,
+	"LOCALTIMESTAMP": true, "NOT": true, "NULL": true, "OFFSET": true,
+	"ON": true, "ONLY": true, "OR": true, "ORDER": true, "PLACING": true,
+	"PRIMARY": true, "REFERENCES": true, "RETURNING": true, "SELECT": true,
+	"SESSION_USER": true, "SOME": true, "SYMMETRIC": true, "TABLE": true,
+	"THEN": true, "TO": true, "TRAILING": true, "TRUE": true, "UNION": true,
+	"UNIQUE": true, "USER": true, "USING": true, "VARIADIC": true,
+	"WHEN": true, "WHERE": true, "WINDOW": true, "WITH": true,
+}
+
+// reservedWordsForDialect returns the render-time reserved-word lookup set for
+// the given target dialect. Dialects without a dedicated set return nil, in
+// which case only identifiers that were quoted in the source are marked.
+func reservedWordsForDialect(to keywords.SQLDialect) map[string]bool {
+	switch to {
+	case keywords.DialectPostgreSQL:
+		set := make(map[string]bool, len(pgReservedWords))
+		for w := range pgReservedWords {
+			set[w] = true
+		}
+		return set
+	default:
+		return nil
+	}
 }

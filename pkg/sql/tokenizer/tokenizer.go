@@ -957,6 +957,7 @@ func (t *Tokenizer) readBacktickIdentifier() (models.Token, error) {
 			return models.Token{
 				Type:  models.TokenTypeIdentifier, // Backtick identifiers are identifiers
 				Value: buf.String(),
+				Quote: '`',
 			}, nil
 		}
 

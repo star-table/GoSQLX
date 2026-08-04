@@ -104,9 +104,9 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		return funcCall, nil
 	}
 
-	// Handle keywords that can be used as function names (IF, REPLACE, FIRST, LAST, etc.)
-	if (p.isType(models.TokenTypeIf) || p.isType(models.TokenTypeReplace) ||
-		p.isType(models.TokenTypeFirst) || p.isType(models.TokenTypeLast)) && p.peekToken().Token.Type == models.TokenTypeLParen {
+	// Handle keywords that can be used as function names (IF, REPLACE, FIRST, LAST,
+	// and in MySQL dialect LEFT, RIGHT, TRUNCATE).
+	if p.isKeywordFunctionName() && p.peekToken().Token.Type == models.TokenTypeLParen {
 		kwPos := p.currentLocation()
 		identName := p.currentToken.Token.Value
 		p.advance()
@@ -157,6 +157,7 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		// Non-reserved keywords (TARGET, SOURCE, etc.) can also be used as identifiers
 		identPos := p.currentLocation()
 		identName := p.currentToken.Token.Value
+		identQuoted := p.currentToken.Token.Quote != 0
 		p.advance()
 
 		// Check for function call (identifier followed by parentheses)
@@ -180,7 +181,7 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		}
 
 		// Handle regular identifier or qualified identifier (table.column or table.*)
-		ident := &ast.Identifier{Name: identName, Pos: identPos}
+		ident := &ast.Identifier{Name: identName, Quoted: identQuoted, Pos: identPos}
 
 		// Check for qualified identifier (table.column) or qualified asterisk (table.*)
 		if p.isType(models.TokenTypePeriod) {
@@ -189,9 +190,10 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 				// Handle table.* (qualified asterisk).
 				// Both TokenTypeAsterisk and TokenTypeMul represent '*'.
 				ident = &ast.Identifier{
-					Table: ident.Name,
-					Name:  "*",
-					Pos:   identPos,
+					Table:  ident.Name,
+					Name:   "*",
+					Quoted: identQuoted,
+					Pos:    identPos,
 				}
 				p.advance()
 			} else if p.isIdentifier() || p.isNonReservedKeyword() {
@@ -199,9 +201,10 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 				// isNonReservedKeyword covers reserved words valid as column
 				// names after a dot, e.g. table.KEY, schema.INDEX, alias.VIEW.
 				ident = &ast.Identifier{
-					Table: ident.Name,
-					Name:  p.currentToken.Token.Value,
-					Pos:   identPos,
+					Table:  ident.Name,
+					Name:   p.currentToken.Token.Value,
+					Quoted: identQuoted || p.currentToken.Token.Quote != 0,
+					Pos:    identPos,
 				}
 				p.advance()
 			} else {
@@ -441,4 +444,24 @@ func (p *Parser) parseSubquery() (ast.Statement, error) {
 		p.currentLocation(),
 		"",
 	)
+}
+
+// isKeywordFunctionName reports whether the current token is a keyword that
+// may be used as a function name when followed by '('.
+//
+// IF, REPLACE, FIRST and LAST are accepted in all dialects. LEFT, RIGHT and
+// TRUNCATE are MySQL function names whose tokens are classified as reserved
+// keywords by the shared keyword table, so they are only accepted in the
+// MySQL dialect; other dialects keep rejecting them (e.g. PG's LEFT is a
+// join keyword and must not become a function call).
+func (p *Parser) isKeywordFunctionName() bool {
+	switch {
+	case p.isType(models.TokenTypeIf), p.isType(models.TokenTypeReplace),
+		p.isType(models.TokenTypeFirst), p.isType(models.TokenTypeLast):
+		return true
+	case p.dialect == string(keywords.DialectMySQL):
+		return p.isType(models.TokenTypeLeft) || p.isType(models.TokenTypeRight) ||
+			p.isType(models.TokenTypeTruncate)
+	}
+	return false
 }

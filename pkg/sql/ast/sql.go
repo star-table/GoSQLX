@@ -72,9 +72,19 @@ func (a AST) SQL() string {
 // during parsing - the tokenizer and parser only accept syntactically valid
 // identifiers (or quoted identifiers whose quotes are preserved in the AST).
 // Re-escaping here would be redundant and could introduce double-quoting bugs.
+//
+// Identifiers that were quoted in the source (Identifier.Quoted) are always
+// re-quoted so the quoting survives the round trip; without this, reserved
+// words (e.g. MySQL `order`) would be emitted bare and corrupt the query.
 func (i *Identifier) SQL() string {
 	if i == nil {
 		return ""
+	}
+	if i.Quoted {
+		if i.Table != "" {
+			return quoteIdentifier(i.Table) + "." + quoteIdentifier(i.Name)
+		}
+		return quoteIdentifier(i.Name)
 	}
 	if i.Table != "" {
 		return safeIdentifier(i.Table) + "." + safeIdentifier(i.Name)
@@ -91,10 +101,15 @@ func safeIdentifier(name string) string {
 	}
 	for _, r := range name {
 		if r != '_' && r != '*' && r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-			return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+			return quoteIdentifier(name)
 		}
 	}
 	return name
+}
+
+// quoteIdentifier double-quotes an identifier with proper escaping.
+func quoteIdentifier(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
 // escapeStringLiteral escapes a string for safe inclusion in a single-quoted

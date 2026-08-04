@@ -52,6 +52,7 @@ func PutIdentifier(ident *Identifier) {
 		return
 	}
 	ident.Name = ""
+	ident.Quoted = false
 	identifierPool.Put(ident)
 }
 

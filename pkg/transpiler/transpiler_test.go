@@ -15,6 +15,7 @@
 package transpiler_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ajitpratap0/GoSQLX/pkg/sql/keywords"
@@ -53,5 +54,27 @@ func TestTranspile_MySQLToPostgres_BasicSelect(t *testing.T) {
 	}
 	if result == "" {
 		t.Error("expected non-empty result")
+	}
+}
+
+// TestTranspileReservedWordIdentifiers verifies that identifiers which are
+// reserved words in the target dialect (or were quoted in the source) are
+// emitted double-quoted when transpiling MySQL → PostgreSQL. Without quoting
+// these render as invalid PostgreSQL (silent corruption).
+func TestTranspileReservedWordIdentifiers(t *testing.T) {
+	cases := []struct{ in, wantContains string }{
+		{"SELECT `order`, `user` FROM t", `"order", "user"`},
+		{"SELECT `group` FROM t", `"group"`},
+		{"SELECT user FROM t", `"user"`},
+	}
+	for _, c := range cases {
+		out, err := transpiler.Transpile(c.in, keywords.DialectMySQL, keywords.DialectPostgreSQL)
+		if err != nil {
+			t.Errorf("Transpile(%q): %v", c.in, err)
+			continue
+		}
+		if !strings.Contains(out, c.wantContains) {
+			t.Errorf("Transpile(%q) = %q, want contains %q", c.in, out, c.wantContains)
+		}
 	}
 }
