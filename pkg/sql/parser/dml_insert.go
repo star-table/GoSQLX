@@ -53,7 +53,10 @@ func (p *Parser) parseInsertStatement() (ast.Statement, error) {
 			if !p.isIdentifier() {
 				return nil, p.expectedError("column name")
 			}
-			columns = append(columns, &ast.Identifier{Name: p.currentToken.Token.Value})
+			columns = append(columns, &ast.Identifier{
+				Name:   p.currentToken.Token.Value,
+				Quoted: p.currentToken.Token.Quote != 0,
+			})
 			p.advance()
 
 			// Check if there are more columns
