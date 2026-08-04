@@ -82,6 +82,11 @@ func (p *Parser) parseSetStatement() (ast.Statement, error) {
 		if q := p.currentToken.Token.Quote; q != 0 && val != "" {
 			val = string(q) + val + string(q)
 		}
+		// MySQL user variables tokenize with the name WITHOUT the leading @;
+		// re-attach it so RawSQL round-trips the original text (SET @x = 1).
+		if t == models.TokenTypeUserVariable && val != "" {
+			val = "@" + val
+		}
 		if val != "" {
 			rawParts = append(rawParts, val)
 		}

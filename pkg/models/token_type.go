@@ -232,6 +232,10 @@ const (
 	TokenTypeAtSign TokenType = 86
 	// TokenTypeQuestion represents the ? parameter placeholder (JDBC) and JSON key existence operator (PostgreSQL).
 	TokenTypeQuestion TokenType = 87
+	// TokenTypeUserVariable represents a MySQL user variable (@name). Unlike
+	// TokenTypePlaceholder (SQL Server @param semantics), the token value is the
+	// variable name WITHOUT the leading @ (e.g. "x" for "@x").
+	TokenTypeUserVariable TokenType = 88
 
 	// Compound operators (100-149)
 	// These multi-character operators are produced when the tokenizer recognises
@@ -916,6 +920,8 @@ func (t TokenType) String() string {
 		return "AT_SIGN"
 	case TokenTypeQuestion:
 		return "QUESTION"
+	case TokenTypeUserVariable:
+		return "USER_VARIABLE"
 
 	// Compound operators (100-149)
 	case TokenTypeTildeAsterisk:

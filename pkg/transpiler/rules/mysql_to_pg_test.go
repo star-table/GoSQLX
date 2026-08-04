@@ -84,3 +84,23 @@ func TestMySQLLimitComma_ToOffset(t *testing.T) {
 		t.Errorf("expected LIMIT keyword in output, got: %s", out)
 	}
 }
+
+func TestMySQLUserVariable_Rejected(t *testing.T) {
+	// User variables must be rejected, not silently passed through as invalid
+	// SQL (they were previously mis-tokenized as SQL Server-style placeholders).
+	_, err := transpiler.Transpile("SELECT @x, @name FROM users",
+		keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err == nil {
+		t.Fatal("expected error for user variable, got nil")
+	}
+	if !strings.Contains(err.Error(), "user variables are not supported") {
+		t.Errorf("error = %q, want mention of user variables", err.Error())
+	}
+}
+
+func TestMySQL_NoUserVariable_Passes(t *testing.T) {
+	out := transpileMyToPg(t, "SELECT id FROM users WHERE id = 1")
+	if !containsCI(out, "SELECT") {
+		t.Errorf("expected SELECT output, got: %s", out)
+	}
+}

@@ -1557,10 +1557,13 @@ func (t *Tokenizer) readPunctuation() (models.Token, error) {
 				if err != nil {
 					return models.Token{}, err
 				}
-				return models.Token{
-					Type:  models.TokenTypePlaceholder,
-					Value: "@" + identToken.Value,
-				}, nil
+				// MySQL dialect: @name is a user variable (value = name without
+				// the @). Other dialects keep the placeholder semantics
+				// (SQL Server @param style).
+				if t.dialect == keywords.DialectMySQL {
+					return models.Token{Type: models.TokenTypeUserVariable, Value: identToken.Value}, nil
+				}
+				return models.Token{Type: models.TokenTypePlaceholder, Value: "@" + identToken.Value}, nil
 			}
 		}
 		// Just a standalone @ symbol
