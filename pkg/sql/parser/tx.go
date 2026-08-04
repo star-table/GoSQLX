@@ -28,18 +28,22 @@ import (
 // parseTransactionStatement parses MySQL transaction control statements:
 //
 //	BEGIN [WORK]
+//	START TRANSACTION
 //	COMMIT
 //	ROLLBACK [TO SAVEPOINT <name>]
 //	SAVEPOINT <name>
 //	RELEASE SAVEPOINT <name>
 //
-// The leading verb token has already been consumed by parseStatement. The
-// rest of the statement body is consumed token-by-token until ';' or EOF,
-// capturing the raw text for round-trip fidelity. The action classifies the
-// operation for downstream transaction-manager wiring.
-func (p *Parser) parseTransactionStatement(action string) (ast.Statement, error) {
+// The leading verb token(s) have already been consumed by parseStatement;
+// "leading" carries their original source text so RawSQL reproduces the
+// input exactly (e.g. "START TRANSACTION" keeps START even though its
+// Action is "BEGIN"). The rest of the statement body is consumed
+// token-by-token until ';' or EOF, capturing the raw text for round-trip
+// fidelity. The action classifies the operation for downstream
+// transaction-manager wiring.
+func (p *Parser) parseTransactionStatement(action, leading string) (ast.Statement, error) {
 	var rawParts []string
-	rawParts = append(rawParts, strings.Split(action, " ")...)
+	rawParts = append(rawParts, strings.Split(leading, " ")...)
 	for {
 		t := p.currentToken.Token.Type
 		if t == models.TokenTypeEOF || t == models.TokenTypeSemicolon {
