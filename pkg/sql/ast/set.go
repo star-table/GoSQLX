@@ -21,7 +21,7 @@ package ast
 // RawSQL preserves the original statement text for faithful MySQL-dialect
 // rendering without full expression modeling.
 type SetStatement struct {
-	Kind   string // NAMES | AUTOCOMMIT | TRANSACTION | CHARACTERISTICS | SESSION | GLOBAL | VAR | DEFAULT
+	Kind   string // NAMES | AUTOCOMMIT | TRANSACTION | CHARACTERISTICS | SESSION | GLOBAL | VAR
 	RawSQL string // Original SET statement text for round-trip fidelity
 }
 
