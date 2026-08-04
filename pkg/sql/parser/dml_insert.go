@@ -31,6 +31,15 @@ import (
 func (p *Parser) parseInsertStatement() (ast.Statement, error) {
 	// We've already consumed the INSERT token in matchType
 
+	// Parse MySQL INSERT IGNORE (suppress duplicate-key errors). IGNORE is a
+	// MySQL-specific keyword; match by literal so the parser stays
+	// dialect-agnostic here (same approach as OUTPUT / DUPLICATE below).
+	ignore := false
+	if strings.EqualFold(p.currentToken.Token.Value, "IGNORE") {
+		p.advance() // Consume IGNORE
+		ignore = true
+	}
+
 	// Parse INTO
 	if !p.isType(models.TokenTypeInto) {
 		return nil, p.expectedError("INTO")
@@ -98,6 +107,7 @@ func (p *Parser) parseInsertStatement() (ast.Statement, error) {
 		return &ast.InsertStatement{
 			TableName: tableName,
 			Columns:   columns,
+			Ignore:    ignore,
 		}, nil
 	}
 
@@ -230,6 +240,7 @@ func (p *Parser) parseInsertStatement() (ast.Statement, error) {
 	// Create INSERT statement
 	return &ast.InsertStatement{
 		TableName:      tableName,
+		Ignore:         ignore,
 		Columns:        columns,
 		Output:         outputCols,
 		Values:         values,

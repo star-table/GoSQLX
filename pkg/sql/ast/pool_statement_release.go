@@ -120,6 +120,7 @@ func PutInsertStatement(stmt *InsertStatement) {
 	}
 
 	stmt.TableName = ""
+	stmt.Ignore = false
 
 	// Return to pool
 	insertStmtPool.Put(stmt)

@@ -658,7 +658,11 @@ func (i *InsertStatement) SQL() string {
 		sb.WriteString(" ")
 	}
 
-	sb.WriteString("INSERT INTO ")
+	if i.Ignore {
+		sb.WriteString("INSERT IGNORE INTO ")
+	} else {
+		sb.WriteString("INSERT INTO ")
+	}
 	sb.WriteString(i.TableName)
 
 	if len(i.Columns) > 0 {
@@ -687,11 +691,28 @@ func (i *InsertStatement) SQL() string {
 		sb.WriteString(onConflictSQL(i.OnConflict))
 	}
 
+	if i.OnDuplicateKey != nil {
+		sb.WriteString(onDuplicateKeySQL(i.OnDuplicateKey))
+	}
+
 	if len(i.Returning) > 0 {
 		sb.WriteString(" RETURNING ")
 		sb.WriteString(exprListSQL(i.Returning))
 	}
 
+	return sb.String()
+}
+
+// onDuplicateKeySQL renders a MySQL ON DUPLICATE KEY UPDATE clause.
+func onDuplicateKeySQL(oc *UpsertClause) string {
+	sb := getBuilder()
+	defer putBuilder(sb)
+	sb.WriteString(" ON DUPLICATE KEY UPDATE ")
+	upds := make([]string, len(oc.Updates))
+	for i, u := range oc.Updates {
+		upds[i] = exprSQL(u.Column) + " = " + exprSQL(u.Value)
+	}
+	sb.WriteString(strings.Join(upds, ", "))
 	return sb.String()
 }
 
