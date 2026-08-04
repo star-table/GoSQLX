@@ -17,6 +17,7 @@ package rules
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ajitpratap0/GoSQLX/pkg/sql/ast"
@@ -97,6 +98,38 @@ func MySQLBacktickToDoubleQuote(_ ast.Statement) error {
 // which are emitted by the formatter in standard `LIMIT n OFFSET m` form.
 func MySQLLimitCommaToOffset(_ ast.Statement) error {
 	return nil
+}
+
+// MySQLInsertIgnoreToOnConflictNoting rewrites MySQL's INSERT IGNORE into the
+// PostgreSQL ON CONFLICT DO NOTHING form. DO NOTHING needs no conflict target
+// (unlike DO UPDATE), so the rewrite is always valid.
+//
+// MySQL:      INSERT IGNORE INTO users (id) VALUES (1)
+// PostgreSQL: INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING
+func MySQLInsertIgnoreToOnConflictNoting(stmt ast.Statement) error {
+	ins, ok := stmt.(*ast.InsertStatement)
+	if !ok || !ins.Ignore {
+		return nil
+	}
+	ins.Ignore = false
+	ins.OnConflict = &ast.OnConflict{
+		Action: ast.OnConflictAction{DoNothing: true},
+	}
+	return nil
+}
+
+// MySQLOnDuplicateUnsupported rejects MySQL's ON DUPLICATE KEY UPDATE when
+// transpiling to PostgreSQL. PostgreSQL requires a conflict target for
+// DO UPDATE ("ON CONFLICT DO UPDATE requires inference specification or
+// constraint name"), and the target cannot be inferred without schema
+// knowledge — silently dropping the clause would corrupt data, so error out
+// instead.
+func MySQLOnDuplicateUnsupported(stmt ast.Statement) error {
+	ins, ok := stmt.(*ast.InsertStatement)
+	if !ok || ins.OnDuplicateKey == nil {
+		return nil
+	}
+	return fmt.Errorf("ON DUPLICATE KEY UPDATE requires a conflict target; use ON CONFLICT (target) DO UPDATE ...")
 }
 
 // MySQLBooleanToPgBool rewrites TINYINT columns (MySQL's conventional boolean

@@ -208,6 +208,7 @@ func (s SelectStatement) Children() []Node {
 // InsertStatement represents an INSERT SQL statement
 type InsertStatement struct {
 	With           *WithClause
+	Ignore         bool // MySQL: INSERT IGNORE (suppress duplicate-key errors)
 	TableName      string
 	Columns        []Expression
 	Output         []Expression    // SQL Server OUTPUT clause columns

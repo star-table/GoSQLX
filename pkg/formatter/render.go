@@ -394,7 +394,11 @@ func renderInsert(i *ast.InsertStatement, opts ast.FormatOptions) string {
 		sb.WriteString(f.clauseSep())
 	}
 
-	sb.WriteString(f.kw("INSERT INTO"))
+	if i.Ignore {
+		sb.WriteString(f.kw("INSERT IGNORE INTO"))
+	} else {
+		sb.WriteString(f.kw("INSERT INTO"))
+	}
 	sb.WriteString(" ")
 	sb.WriteString(i.TableName)
 
@@ -424,6 +428,10 @@ func renderInsert(i *ast.InsertStatement, opts ast.FormatOptions) string {
 
 	if i.OnConflict != nil {
 		sb.WriteString(onConflictSQL(i.OnConflict))
+	}
+
+	if i.OnDuplicateKey != nil {
+		sb.WriteString(onDuplicateKeySQL(i.OnDuplicateKey))
 	}
 
 	if len(i.Returning) > 0 {
@@ -1662,6 +1670,17 @@ func forSQL(f *ast.ForClause) string {
 }
 
 // onConflictSQL renders an ON CONFLICT clause.
+func onDuplicateKeySQL(oc *ast.UpsertClause) string {
+	var sb strings.Builder
+	sb.WriteString(" ON DUPLICATE KEY UPDATE ")
+	upds := make([]string, len(oc.Updates))
+	for i, u := range oc.Updates {
+		upds[i] = exprSQL(u.Column) + " = " + exprSQL(u.Value)
+	}
+	sb.WriteString(strings.Join(upds, ", "))
+	return sb.String()
+}
+
 func onConflictSQL(oc *ast.OnConflict) string {
 	var sb strings.Builder
 	sb.WriteString(" ON CONFLICT")

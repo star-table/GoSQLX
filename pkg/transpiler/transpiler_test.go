@@ -78,3 +78,32 @@ func TestTranspileReservedWordIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestTranspileUpsertFamily(t *testing.T) {
+	// INSERT IGNORE → ON CONFLICT DO NOTHING
+	out, err := transpiler.Transpile("INSERT IGNORE INTO users (id, name) VALUES (1, 'a')", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err != nil {
+		t.Fatalf("INSERT IGNORE: Transpile: %v", err)
+	}
+	if !strings.Contains(out, "ON CONFLICT DO NOTHING") {
+		t.Errorf("INSERT IGNORE: output %q does not contain ON CONFLICT DO NOTHING", out)
+	}
+
+	// ON DUPLICATE KEY UPDATE 无法确定冲突目标 → 显式报错(禁止静默丢弃)
+	_, err = transpiler.Transpile("INSERT INTO users (id, name) VALUES (1, 'a') ON DUPLICATE KEY UPDATE name = 'b'", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err == nil {
+		t.Fatal("ON DUPLICATE MySQL->PG: expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "ON DUPLICATE") {
+		t.Errorf("ON DUPLICATE MySQL->PG: error %q does not mention ON DUPLICATE", err)
+	}
+
+	// MySQL 方言渲染不丢弃
+	out, err = transpiler.Transpile("INSERT INTO users (id, name) VALUES (1, 'a') ON DUPLICATE KEY UPDATE name = 'b'", keywords.DialectMySQL, keywords.DialectMySQL)
+	if err != nil {
+		t.Fatalf("ON DUPLICATE MySQL->MySQL: Transpile: %v", err)
+	}
+	if !strings.Contains(out, "ON DUPLICATE KEY UPDATE") {
+		t.Errorf("ON DUPLICATE MySQL->MySQL: output %q does not contain ON DUPLICATE KEY UPDATE", out)
+	}
+}
