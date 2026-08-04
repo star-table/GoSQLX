@@ -31,7 +31,7 @@ func init() {
 		rules.MySQLBacktickToDoubleQuote,
 		rules.MySQLLimitCommaToOffset,
 		rules.MySQLBooleanToPgBool,
-		rules.MySQLInsertIgnoreToOnConflictNoting,
+		rules.MySQLInsertIgnoreToOnConflictNothing,
 		rules.MySQLOnDuplicateUnsupported,
 	)
 	register(keywords.DialectPostgreSQL, keywords.DialectMySQL,
