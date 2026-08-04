@@ -786,23 +786,33 @@ func (p *Parser) parseStatement() (ast.Statement, error) {
 	// fall through the type switch above and are also caught by value.
 	upper := strings.ToUpper(p.currentToken.Token.Value)
 	switch upper {
-	case "BEGIN", "START":
+	case "BEGIN":
 		p.advance()
-		return p.parseTransactionStatement("BEGIN")
+		return p.parseTransactionStatement("BEGIN", "BEGIN")
+	case "START":
+		// START is only a transaction begin when immediately followed by
+		// TRANSACTION (START TRANSACTION). Other START statements (START
+		// SLAVE, START REPLICA, START GROUP_REPLICATION, ...) are not
+		// transactions: require TRANSACTION here, otherwise consume nothing
+		// and fall through to the statement error below.
+		if strings.EqualFold(p.peekToken().Token.Value, "TRANSACTION") {
+			p.advance()
+			return p.parseTransactionStatement("BEGIN", "START")
+		}
 	case "COMMIT":
 		p.advance()
-		return p.parseTransactionStatement("COMMIT")
+		return p.parseTransactionStatement("COMMIT", "COMMIT")
 	case "ROLLBACK":
 		p.advance()
-		return p.parseTransactionStatement("ROLLBACK")
+		return p.parseTransactionStatement("ROLLBACK", "ROLLBACK")
 	case "SAVEPOINT":
 		p.advance()
-		return p.parseTransactionStatement("SAVEPOINT")
+		return p.parseTransactionStatement("SAVEPOINT", "SAVEPOINT")
 	case "RELEASE":
 		p.advance()
 		if strings.EqualFold(p.currentToken.Token.Value, "SAVEPOINT") {
 			p.advance()
-			return p.parseTransactionStatement("RELEASE SAVEPOINT")
+			return p.parseTransactionStatement("RELEASE SAVEPOINT", "RELEASE SAVEPOINT")
 		}
 		return nil, p.expectedError("SAVEPOINT after RELEASE")
 	}
