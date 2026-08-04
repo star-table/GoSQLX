@@ -724,6 +724,8 @@ func (p *Parser) parseStatement() (ast.Statement, error) {
 	case models.TokenTypeTruncate:
 		p.advance()
 		return p.parseTruncateStatement()
+	case models.TokenTypeSet:
+		return p.parseSetStatement()
 	case models.TokenTypeShow:
 		p.advance()
 		return p.parseShowStatement()
