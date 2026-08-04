@@ -54,8 +54,8 @@ func (p *Parser) parseInsertStatement() (ast.Statement, error) {
 				return nil, p.expectedError("column name")
 			}
 			columns = append(columns, &ast.Identifier{
-				Name:   p.currentToken.Token.Value,
-				Quoted: p.currentToken.Token.Quote != 0,
+				Name:  p.currentToken.Token.Value,
+				Quote: p.currentToken.Token.Quote,
 			})
 			p.advance()
 
@@ -290,7 +290,7 @@ func (p *Parser) parseOnConflictClause() (*ast.OnConflict, error) {
 			if !p.isIdentifier() {
 				return nil, p.expectedError("column name in ON CONFLICT target")
 			}
-			targets = append(targets, &ast.Identifier{Name: p.currentToken.Token.Value})
+			targets = append(targets, &ast.Identifier{Name: p.currentToken.Token.Value, Quote: p.currentToken.Token.Quote})
 			p.advance()
 
 			if !p.isType(models.TokenTypeComma) {
@@ -341,6 +341,7 @@ func (p *Parser) parseOnConflictClause() (*ast.OnConflict, error) {
 				return nil, p.expectedError("column name")
 			}
 			columnName := p.currentToken.Token.Value
+			columnQuote := p.currentToken.Token.Quote
 			p.advance()
 
 			if !p.isType(models.TokenTypeEq) {
@@ -359,7 +360,7 @@ func (p *Parser) parseOnConflictClause() (*ast.OnConflict, error) {
 			}
 
 			updates = append(updates, ast.UpdateExpression{
-				Column: &ast.Identifier{Name: columnName},
+				Column: &ast.Identifier{Name: columnName, Quote: columnQuote},
 				Value:  value,
 			})
 
@@ -416,6 +417,7 @@ func (p *Parser) parseOnDuplicateKeyUpdateClause() (*ast.UpsertClause, error) {
 			return nil, p.expectedError("column name in ON DUPLICATE KEY UPDATE")
 		}
 		columnName := p.currentToken.Token.Value
+		columnQuote := p.currentToken.Token.Quote
 		p.advance()
 
 		if !p.isType(models.TokenTypeEq) {
@@ -433,7 +435,7 @@ func (p *Parser) parseOnDuplicateKeyUpdateClause() (*ast.UpsertClause, error) {
 		}
 
 		upsert.Updates = append(upsert.Updates, ast.UpdateExpression{
-			Column: &ast.Identifier{Name: columnName},
+			Column: &ast.Identifier{Name: columnName, Quote: columnQuote},
 			Value:  value,
 		})
 

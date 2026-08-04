@@ -379,6 +379,7 @@ func (u UpsertClause) Children() []Node {
 // ColumnDef represents a column definition in CREATE TABLE
 type ColumnDef struct {
 	Name        string
+	Quote       rune // Quote character used in the source: 0 = unquoted, '"', '`' or '[' for quoted
 	Type        string
 	Constraints []ColumnConstraint
 }

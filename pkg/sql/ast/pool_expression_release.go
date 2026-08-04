@@ -52,7 +52,8 @@ func PutIdentifier(ident *Identifier) {
 		return
 	}
 	ident.Name = ""
-	ident.Quoted = false
+	ident.Table = ""
+	ident.Quote = 0
 	identifierPool.Put(ident)
 }
 
@@ -242,6 +243,8 @@ func putExpressionImpl(expr Expression, depth int) {
 		switch e := current.(type) {
 		case *Identifier:
 			e.Name = ""
+			e.Table = ""
+			e.Quote = 0
 			identifierPool.Put(e)
 
 		case *BinaryExpression:

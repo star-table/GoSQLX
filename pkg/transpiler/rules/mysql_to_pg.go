@@ -59,9 +59,10 @@ func MySQLAutoIncrementToSerial(stmt ast.Statement) error {
 	return nil
 }
 
-// MySQLBacktickToDoubleQuote is a no-op: the GoSQLX tokenizer strips backtick
-// quoting and stores raw identifier names in the AST.  The formatter applies
-// the correct quoting style for the target dialect.
+// MySQLBacktickToDoubleQuote is a no-op: the parser records the source quote
+// character on identifier nodes, and the transpiler's quoting pass
+// (quoteReservedIdentifiers) re-quotes identifiers with the target dialect's
+// quote style before formatting.
 func MySQLBacktickToDoubleQuote(_ ast.Statement) error {
 	return nil
 }

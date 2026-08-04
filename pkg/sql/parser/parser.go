@@ -1016,9 +1016,9 @@ func (p *Parser) parseIdent() *ast.Identifier {
 	}
 	pos := p.currentLocation()
 	ident := &ast.Identifier{
-		Name:   p.currentToken.Token.Value,
-		Quoted: p.currentToken.Token.Quote != 0,
-		Pos:    pos,
+		Name:  p.currentToken.Token.Value,
+		Quote: p.currentToken.Token.Quote,
+		Pos:   pos,
 	}
 	p.advance()
 	return ident
