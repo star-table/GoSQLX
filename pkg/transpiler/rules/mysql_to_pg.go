@@ -100,13 +100,13 @@ func MySQLLimitCommaToOffset(_ ast.Statement) error {
 	return nil
 }
 
-// MySQLInsertIgnoreToOnConflictNoting rewrites MySQL's INSERT IGNORE into the
+// MySQLInsertIgnoreToOnConflictNothing rewrites MySQL's INSERT IGNORE into the
 // PostgreSQL ON CONFLICT DO NOTHING form. DO NOTHING needs no conflict target
 // (unlike DO UPDATE), so the rewrite is always valid.
 //
 // MySQL:      INSERT IGNORE INTO users (id) VALUES (1)
 // PostgreSQL: INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING
-func MySQLInsertIgnoreToOnConflictNoting(stmt ast.Statement) error {
+func MySQLInsertIgnoreToOnConflictNothing(stmt ast.Statement) error {
 	ins, ok := stmt.(*ast.InsertStatement)
 	if !ok || !ins.Ignore {
 		return nil
