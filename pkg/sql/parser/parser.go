@@ -777,6 +777,33 @@ func (p *Parser) parseStatement() (ast.Statement, error) {
 			}
 		}
 	}
+	// MySQL transaction control statements. BEGIN/COMMIT/ROLLBACK/SAVEPOINT/
+	// RELEASE are not registered as statement keywords in the keyword tables
+	// and tokenize as IDENTIFIER, so they are dispatched by value here.
+	// TokenTypeBegin/TokenTypeCommit etc. (if ever wired into a keyword table)
+	// fall through the type switch above and are also caught by value.
+	upper := strings.ToUpper(p.currentToken.Token.Value)
+	switch upper {
+	case "BEGIN", "START":
+		p.advance()
+		return p.parseTransactionStatement("BEGIN")
+	case "COMMIT":
+		p.advance()
+		return p.parseTransactionStatement("COMMIT")
+	case "ROLLBACK":
+		p.advance()
+		return p.parseTransactionStatement("ROLLBACK")
+	case "SAVEPOINT":
+		p.advance()
+		return p.parseTransactionStatement("SAVEPOINT")
+	case "RELEASE":
+		p.advance()
+		if strings.EqualFold(p.currentToken.Token.Value, "SAVEPOINT") {
+			p.advance()
+			return p.parseTransactionStatement("RELEASE SAVEPOINT")
+		}
+		return nil, p.expectedError("SAVEPOINT after RELEASE")
+	}
 	return nil, p.expectedError("statement")
 }
 
