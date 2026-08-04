@@ -140,6 +140,8 @@ func FormatStatement(s ast.Statement, opts ast.FormatOptions) string {
 		return renderSetOperation(v, opts)
 	case *ast.AlterTableStatement: //nolint:staticcheck // AlterTableStatement kept for backward compatibility
 		return renderAlterTable(v, opts)
+	case *ast.AlterStatement:
+		return renderAlter(v, opts)
 	case *ast.CreateIndexStatement:
 		return renderCreateIndex(v, opts)
 	case *ast.CreateViewStatement:
@@ -688,6 +690,245 @@ func renderAlterTable(a *ast.AlterTableStatement, opts ast.FormatOptions) string
 
 	if opts.AddSemicolon {
 		sb.WriteString(";")
+	}
+
+	return f.result()
+}
+
+// renderAlter renders the parser's AlterStatement node: ALTER TABLE, ALTER
+// ROLE, ALTER POLICY, or ALTER CONNECTOR. The legacy AlterTableStatement form
+// is rendered by renderAlterTable instead. Previously the parser's
+// AlterStatement hit the stmtSQL fallback and rendered as just "ALTER" (or
+// panicked on nil), silently dropping the whole statement.
+func renderAlter(a *ast.AlterStatement, opts ast.FormatOptions) string {
+	if a == nil {
+		return ""
+	}
+	f := newNodeFormatter(opts)
+	sb := f.sb
+
+	switch a.Type {
+	case ast.AlterTypeTable:
+		sb.WriteString(f.kw("ALTER TABLE"))
+		sb.WriteString(" ")
+		sb.WriteString(a.Name)
+		op, ok := a.Operation.(*ast.AlterTableOperation)
+		if !ok || op == nil {
+			return f.result()
+		}
+		sb.WriteString(" ")
+		switch op.Type {
+		case ast.AddColumn:
+			sb.WriteString(f.kw("ADD COLUMN"))
+			if op.IfNotExists {
+				sb.WriteString(f.kw(" IF NOT EXISTS"))
+			}
+			sb.WriteString(" ")
+			sb.WriteString(columnDefSQL(op.ColumnDef))
+			sb.WriteString(columnPositionSQL(op.ColumnPosition))
+		case ast.ModifyColumn:
+			sb.WriteString(f.kw("MODIFY COLUMN"))
+			if op.IfExists {
+				sb.WriteString(f.kw(" IF EXISTS"))
+			}
+			sb.WriteString(" ")
+			sb.WriteString(columnDefSQL(op.ColumnDef))
+			sb.WriteString(columnPositionSQL(op.ColumnPosition))
+		case ast.ChangeColumn:
+			sb.WriteString(f.kw("CHANGE COLUMN"))
+			if op.ColumnName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ColumnName.String())
+			}
+			sb.WriteString(" ")
+			sb.WriteString(columnDefSQL(op.ColumnDef))
+			sb.WriteString(columnPositionSQL(op.ColumnPosition))
+		case ast.AddConstraint:
+			// tableConstraintSQL already includes the CONSTRAINT <name> prefix.
+			sb.WriteString(f.kw("ADD "))
+			sb.WriteString(tableConstraintSQL(op.Constraint))
+		case ast.DropColumn:
+			sb.WriteString(f.kw("DROP COLUMN"))
+			if op.IfExists {
+				sb.WriteString(f.kw(" IF EXISTS"))
+			}
+			if op.ColumnName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ColumnName.String())
+			}
+			if op.CascadeDrops {
+				sb.WriteString(f.kw(" CASCADE"))
+			}
+		case ast.DropConstraint:
+			sb.WriteString(f.kw("DROP CONSTRAINT"))
+			if op.IfExists {
+				sb.WriteString(f.kw(" IF EXISTS"))
+			}
+			if op.ConstraintName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ConstraintName.String())
+			}
+			if op.CascadeDrops {
+				sb.WriteString(f.kw(" CASCADE"))
+			}
+		case ast.RenameColumn:
+			sb.WriteString(f.kw("RENAME COLUMN"))
+			if op.ColumnName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ColumnName.String())
+			}
+			sb.WriteString(f.kw(" TO"))
+			if op.NewColumnName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.NewColumnName.String())
+			}
+		case ast.RenameTable:
+			sb.WriteString(f.kw("RENAME TO"))
+			if op.NewTableName.Name != "" {
+				sb.WriteString(" ")
+				sb.WriteString(op.NewTableName.String())
+			}
+		case ast.AlterColumn:
+			sb.WriteString(f.kw("ALTER COLUMN"))
+			if op.ColumnName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ColumnName.String())
+			}
+			if op.AlterColumnOp != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.AlterColumnOp.TokenLiteral())
+			} else if op.ColumnDef != nil {
+				sb.WriteString(" ")
+				sb.WriteString(columnDefSQL(op.ColumnDef))
+			}
+		case ast.DropPartition:
+			sb.WriteString(f.kw("DROP PARTITION"))
+			if op.IfExists {
+				sb.WriteString(f.kw(" IF EXISTS"))
+			}
+			if op.PartitionName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.PartitionName.String())
+			}
+		case ast.AddProjection:
+			sb.WriteString(f.kw("ADD PROJECTION"))
+			if op.ProjectionName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ProjectionName.String())
+			}
+			if op.ProjectionSelect != nil {
+				sb.WriteString(f.kw(" AS "))
+				sb.WriteString(op.ProjectionSelect.SQL())
+			}
+		case ast.DropProjection:
+			sb.WriteString(f.kw("DROP PROJECTION"))
+			if op.ProjectionName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ProjectionName.String())
+			}
+		case ast.ClearProjection:
+			sb.WriteString(f.kw("CLEAR PROJECTION"))
+			if op.ProjectionName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.ProjectionName.String())
+			}
+		case ast.MaterializeProjection:
+			sb.WriteString(f.kw("MATERIALIZE PROJECTION"))
+			if op.PartitionName != nil {
+				sb.WriteString(" ")
+				sb.WriteString(op.PartitionName.String())
+			}
+		default:
+			// Operation types the parser cannot produce (e.g.
+			// RenamePartitions, AddPartitions): nothing more to render.
+		}
+	case ast.AlterTypeRole:
+		sb.WriteString(f.kw("ALTER ROLE"))
+		sb.WriteString(" ")
+		sb.WriteString(a.Name)
+		op, ok := a.Operation.(*ast.AlterRoleOperation)
+		if !ok || op == nil {
+			return f.result()
+		}
+		switch op.Type {
+		case ast.RenameRole:
+			sb.WriteString(f.kw(" RENAME TO "))
+			sb.WriteString(op.NewName)
+		case ast.AddMember:
+			sb.WriteString(f.kw(" ADD MEMBER "))
+			sb.WriteString(op.MemberName)
+		case ast.DropMember:
+			sb.WriteString(f.kw(" DROP MEMBER "))
+			sb.WriteString(op.MemberName)
+		case ast.SetConfig:
+			sb.WriteString(f.kw(" SET "))
+			sb.WriteString(op.ConfigName)
+			if op.ConfigValue != nil {
+				sb.WriteString(f.kw(" TO "))
+				sb.WriteString(exprSQL(op.ConfigValue))
+			}
+		case ast.ResetConfig:
+			sb.WriteString(f.kw(" RESET "))
+			sb.WriteString(op.ConfigName)
+		case ast.WithOptions:
+			options := make([]string, len(op.Options))
+			for i, opt := range op.Options {
+				options[i] = opt.String()
+			}
+			sb.WriteString(f.kw(" WITH "))
+			sb.WriteString(strings.Join(options, ", "))
+		default:
+			sb.WriteString(" ")
+			sb.WriteString(op.TokenLiteral())
+		}
+	case ast.AlterTypePolicy:
+		sb.WriteString(f.kw("ALTER POLICY"))
+		sb.WriteString(" ")
+		sb.WriteString(a.Name)
+		op, ok := a.Operation.(*ast.AlterPolicyOperation)
+		if !ok || op == nil {
+			return f.result()
+		}
+		switch op.Type {
+		case ast.RenamePolicy:
+			sb.WriteString(f.kw(" RENAME TO "))
+			sb.WriteString(op.NewName)
+		case ast.ModifyPolicy:
+			if len(op.To) > 0 {
+				sb.WriteString(f.kw(" TO "))
+				sb.WriteString(strings.Join(op.To, ", "))
+			}
+			if op.Using != nil {
+				sb.WriteString(f.kw(" USING ("))
+				sb.WriteString(exprSQL(op.Using))
+				sb.WriteString(")")
+			}
+			if op.WithCheck != nil {
+				sb.WriteString(f.kw(" WITH CHECK ("))
+				sb.WriteString(exprSQL(op.WithCheck))
+				sb.WriteString(")")
+			}
+		default:
+			sb.WriteString(" ")
+			sb.WriteString(op.TokenLiteral())
+		}
+	case ast.AlterTypeConnector:
+		sb.WriteString(f.kw("ALTER CONNECTOR"))
+		sb.WriteString(" ")
+		sb.WriteString(a.Name)
+		op, ok := a.Operation.(*ast.AlterConnectorOperation)
+		if !ok || op == nil {
+			return f.result()
+		}
+		if op.Owner != nil {
+			sb.WriteString(f.kw(" OWNER "))
+			if op.Owner.IsUser {
+				sb.WriteString(f.kw("USER "))
+			}
+			sb.WriteString(op.Owner.Name)
+		}
+	default:
+		sb.WriteString(a.TokenLiteral())
 	}
 
 	return f.result()
@@ -1454,6 +1695,20 @@ func onConflictSQL(oc *ast.OnConflict) string {
 // columnDefName renders a column definition's name, re-quoting it with the
 // quote character that was used in the source (if any) so quoted column names
 // keep their quoting through a round trip (e.g. MySQL `MyCol`).
+// columnPositionSQL renders a column position clause (FIRST or AFTER col).
+func columnPositionSQL(cp *ast.ColumnPosition) string {
+	if cp == nil {
+		return ""
+	}
+	if cp.First {
+		return " FIRST"
+	}
+	if cp.After != nil {
+		return " AFTER " + cp.After.String()
+	}
+	return ""
+}
+
 func columnDefName(c *ast.ColumnDef) string {
 	if c.Quote != 0 {
 		return ast.QuoteIdentifier(c.Name, c.Quote)

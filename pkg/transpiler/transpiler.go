@@ -117,13 +117,29 @@ func quoteReservedIdentifiers(stmt ast.Statement, reserved map[string]bool, quot
 		// the parser preserved from the source.
 		return
 	}
-	// ColumnDef nodes are stored by value in the statement, so the walker
-	// below cannot mutate them; restyle their source quote character
-	// directly (e.g. CREATE TABLE t (`MyCol` INT) → "MyCol" for PostgreSQL).
+	// ColumnDef nodes are stored by value in CreateTableStatement.Columns, so
+	// the walker below cannot mutate them; restyle their source quote
+	// character directly (e.g. CREATE TABLE t (`MyCol` INT) → "MyCol" for
+	// PostgreSQL). ALTER TABLE statements carry *ColumnDef pointers — the
+	// parser's AlterStatement (via AlterTableOperation) and the legacy
+	// AlterTableStatement action form — which are restyled in place here.
 	if create, ok := stmt.(*ast.CreateTableStatement); ok {
 		for i := range create.Columns {
 			if create.Columns[i].Quote != 0 {
 				create.Columns[i].Quote = quote
+			}
+		}
+	}
+	if alter, ok := stmt.(*ast.AlterStatement); ok {
+		if op, ok := alter.Operation.(*ast.AlterTableOperation); ok &&
+			op.ColumnDef != nil && op.ColumnDef.Quote != 0 {
+			op.ColumnDef.Quote = quote
+		}
+	}
+	if alter, ok := stmt.(*ast.AlterTableStatement); ok {
+		for i := range alter.Actions {
+			if alter.Actions[i].ColumnDef != nil && alter.Actions[i].ColumnDef.Quote != 0 {
+				alter.Actions[i].ColumnDef.Quote = quote
 			}
 		}
 	}
@@ -204,7 +220,8 @@ var mysqlReservedWords = map[string]bool{
 	"EXPLAIN": true, "FALSE": true, "FETCH": true, "FIRST_VALUE": true,
 	"FLOAT": true, "FLOAT4": true, "FLOAT8": true, "FOR": true, "FORCE": true,
 	"FOREIGN": true, "FROM": true, "FULLTEXT": true, "FUNCTION": true,
-	"GENERATED": true, "GET": true, "GRANT": true, "GROUP": true,
+	"GENERATED": true, "GET": true, "GET_MASTER_PUBLIC_KEY": true,
+	"GRANT": true, "GROUP": true,
 	"GROUPING": true, "GROUPS": true, "HAVING": true, "HIGH_PRIORITY": true,
 	"HOUR_MICROSECOND": true, "HOUR_MINUTE": true, "HOUR_SECOND": true,
 	"IF": true, "IGNORE": true, "IN": true, "INDEX": true, "INFILE": true,
@@ -226,12 +243,14 @@ var mysqlReservedWords = map[string]bool{
 	"NUMERIC": true, "OF": true, "ON": true, "OPTIMIZE": true,
 	"OPTIMIZER_COSTS": true, "OPTION": true, "OPTIONALLY": true, "OR": true,
 	"ORDER": true, "OUT": true, "OUTER": true, "OUTFILE": true, "OVER": true,
-	"PARTITION": true, "PERCENT_RANK": true, "PRECISION": true, "PRIMARY": true,
+	"PARTITION": true, "PERCENT_RANK": true, "PERSIST": true,
+	"PERSIST_ONLY": true, "PRECISION": true, "PRIMARY": true,
 	"PROCEDURE": true, "PURGE": true, "RANGE": true, "RANK": true, "READ": true,
 	"READS": true, "READ_WRITE": true, "REAL": true, "RECURSIVE": true,
 	"REFERENCES": true, "REGEXP": true, "RELEASE": true, "RENAME": true,
 	"REPEAT": true, "REPLACE": true, "REQUIRE": true, "RESIGNAL": true,
-	"RESTRICT": true, "RETURN": true, "REVOKE": true, "RIGHT": true,
+	"RESTRICT": true, "RETURN": true, "RETURNING": true, "REVOKE": true,
+	"RIGHT": true,
 	"RLIKE": true, "ROW": true, "ROWS": true, "ROW_NUMBER": true,
 	"SCHEMA": true, "SCHEMAS": true, "SECOND_MICROSECOND": true, "SELECT": true,
 	"SENSITIVE": true, "SEPARATOR": true, "SET": true, "SHOW": true,
