@@ -186,6 +186,12 @@ var (
 		},
 	}
 
+	txStmtPool = sync.Pool{
+		New: func() interface{} {
+			return &TransactionStatement{}
+		},
+	}
+
 	// AST node pools
 	astPool = sync.Pool{
 		New: func() interface{} {
@@ -605,6 +611,8 @@ func releaseStatement(stmt Statement) {
 		PutReplaceStatement(s)
 	case *AlterStatement:
 		PutAlterStatement(s)
+	case *TransactionStatement:
+		PutTransactionStatement(s)
 	// Sequence statements are pooled via NewXxx/ReleaseXxx helpers.
 	// Without a dispatch here, a CTE or subquery that contained one
 	// would silently leak it (the stmt type audit found these three
@@ -857,6 +865,23 @@ func PutAlterStatement(stmt *AlterStatement) {
 	stmt.Operation = nil
 
 	alterStmtPool.Put(stmt)
+}
+
+// GetTransactionStatement gets a TransactionStatement from the pool.
+func GetTransactionStatement() *TransactionStatement {
+	return txStmtPool.Get().(*TransactionStatement)
+}
+
+// PutTransactionStatement returns a TransactionStatement to the pool.
+func PutTransactionStatement(stmt *TransactionStatement) {
+	if stmt == nil {
+		return
+	}
+
+	stmt.Action = ""
+	stmt.RawSQL = ""
+
+	txStmtPool.Put(stmt)
 }
 
 // NewCreateSequenceStatement retrieves a CreateSequenceStatement from the pool.
