@@ -254,6 +254,14 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		return &ast.LiteralValue{Value: value, Type: "bool"}, nil
 	}
 
+	if p.isType(models.TokenTypeUserVariable) {
+		// MySQL user variable (@name): the token value is the name WITHOUT
+		// the @ prefix (e.g. "x" for "@x").
+		value := p.currentToken.Token.Value
+		p.advance()
+		return &ast.UserVariable{Name: value}, nil
+	}
+
 	if p.isType(models.TokenTypePlaceholder) {
 		// Handle SQL placeholders (e.g., $1, $2 for PostgreSQL; @param for SQL Server)
 		value := p.currentToken.Token.Value

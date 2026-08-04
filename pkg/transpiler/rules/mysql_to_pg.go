@@ -16,10 +16,35 @@
 package rules
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/ajitpratap0/GoSQLX/pkg/sql/ast"
 )
+
+// userVariableErr is the error returned when a MySQL user variable (@name) is
+// found during MySQL→PostgreSQL transpilation.
+var userVariableErr = errors.New("user variables are not supported in PostgreSQL")
+
+// MySQLUserVariableUnsupported rejects MySQL user variables (@name):
+// PostgreSQL has no user variables, so silently passing them through would
+// emit invalid SQL (previously @name was mis-tokenized as a SQL Server-style
+// placeholder and passed through verbatim). The rule errors instead.
+func MySQLUserVariableUnsupported(stmt ast.Statement) error {
+	if err := ast.Walk(&userVariableRejecter{}, stmt); err != nil {
+		return err
+	}
+	return nil
+}
+
+type userVariableRejecter struct{}
+
+func (v *userVariableRejecter) Visit(node ast.Node) (ast.Visitor, error) {
+	if _, ok := node.(*ast.UserVariable); ok {
+		return nil, userVariableErr
+	}
+	return v, nil
+}
 
 // MySQLAutoIncrementToSerial rewrites columns that use the AUTO_INCREMENT
 // constraint to use the PostgreSQL SERIAL (or BIGSERIAL) type instead.

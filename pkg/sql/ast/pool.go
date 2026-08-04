@@ -72,6 +72,13 @@ const (
 )
 
 var (
+	// Pool for MySQL user variable nodes (@name).
+	userVarPool = sync.Pool{
+		New: func() interface{} {
+			return &UserVariable{}
+		},
+	}
+
 	// DDL statement pools
 	createTableStmtPool = sync.Pool{
 		New: func() interface{} {

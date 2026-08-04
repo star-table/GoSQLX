@@ -111,6 +111,20 @@ func PutLiteralValue(lit *LiteralValue) {
 	literalValuePool.Put(lit)
 }
 
+// GetUserVariable gets a UserVariable from the pool
+func GetUserVariable() *UserVariable {
+	return userVarPool.Get().(*UserVariable)
+}
+
+// PutUserVariable returns a UserVariable to the pool
+func PutUserVariable(u *UserVariable) {
+	if u == nil {
+		return
+	}
+	u.Name = ""
+	userVarPool.Put(u)
+}
+
 // PutExpression returns any Expression to the appropriate pool with iterative cleanup.
 //
 // PutExpression is the primary function for returning expression nodes to their
@@ -259,6 +273,10 @@ func putExpressionImpl(expr Expression, depth int) {
 			e.Value = nil
 			e.Type = ""
 			literalValuePool.Put(e)
+
+		case *UserVariable:
+			e.Name = ""
+			userVarPool.Put(e)
 
 		case *FunctionCall:
 			for i := range e.Arguments {
