@@ -77,7 +77,9 @@ func (a AST) SQL() string {
 // always re-quoted with the same quote character so the quoting survives the
 // round trip; without this, reserved words (e.g. MySQL `order`) would be
 // emitted bare and corrupt the query. The asterisk of a qualified asterisk
-// (t.*) is never quoted itself.
+// (t.*) is never quoted itself; a bare asterisk that was quoted in the source
+// (e.g. SELECT `*`) is an ordinary identifier named "*" and keeps its quoting,
+// so it cannot collapse into the all-columns wildcard.
 func (i *Identifier) SQL() string {
 	if i == nil {
 		return ""
@@ -85,6 +87,9 @@ func (i *Identifier) SQL() string {
 	if i.Name == "*" {
 		if i.Table != "" {
 			return i.renderPart(i.Table) + ".*"
+		}
+		if i.Quote != 0 {
+			return i.renderPart(i.Name)
 		}
 		return "*"
 	}

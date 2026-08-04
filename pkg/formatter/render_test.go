@@ -483,6 +483,64 @@ func TestRenderAlterTable_Nil(t *testing.T) {
 	}
 }
 
+// ─── ALTER (parser's AlterStatement) ─────────────────────────────────────────
+
+func TestRenderAlterStatement_AddColumn(t *testing.T) {
+	stmt := &ast.AlterStatement{
+		Type: ast.AlterTypeTable,
+		Name: "users",
+		Operation: &ast.AlterTableOperation{
+			Type:      ast.AddColumn,
+			ColumnDef: &ast.ColumnDef{Name: "email", Type: "VARCHAR(255)", Quote: '`'},
+		},
+	}
+	result := fmtStmt(stmt, ast.CompactStyle())
+	if !strings.Contains(result, "ALTER TABLE users ADD COLUMN") {
+		t.Errorf("expected full ALTER TABLE rendering, got: %s", result)
+	}
+	if !strings.Contains(result, "email") {
+		t.Errorf("expected column name email, got: %s", result)
+	}
+}
+
+func TestRenderAlterStatement_DropColumn(t *testing.T) {
+	stmt := &ast.AlterStatement{
+		Type: ast.AlterTypeTable,
+		Name: "users",
+		Operation: &ast.AlterTableOperation{
+			Type:       ast.DropColumn,
+			ColumnName: &ast.Ident{Name: "age"},
+		},
+	}
+	result := fmtStmt(stmt, ast.CompactStyle())
+	if !strings.Contains(result, "DROP COLUMN age") {
+		t.Errorf("expected DROP COLUMN age, got: %s", result)
+	}
+}
+
+func TestRenderAlterStatement_RenameColumn(t *testing.T) {
+	stmt := &ast.AlterStatement{
+		Type: ast.AlterTypeTable,
+		Name: "users",
+		Operation: &ast.AlterTableOperation{
+			Type:          ast.RenameColumn,
+			ColumnName:    &ast.Ident{Name: "a"},
+			NewColumnName: &ast.Ident{Name: "b"},
+		},
+	}
+	result := fmtStmt(stmt, ast.CompactStyle())
+	if !strings.Contains(result, "RENAME COLUMN a TO b") {
+		t.Errorf("expected RENAME COLUMN a TO b, got: %s", result)
+	}
+}
+
+func TestRenderAlterStatement_Nil(t *testing.T) {
+	var stmt *ast.AlterStatement
+	if fmtStmt(stmt, ast.CompactStyle()) != "" {
+		t.Error("nil should return empty string")
+	}
+}
+
 // ─── CREATE INDEX ─────────────────────────────────────────────────────────────
 
 func TestRenderCreateIndex_Readable(t *testing.T) {

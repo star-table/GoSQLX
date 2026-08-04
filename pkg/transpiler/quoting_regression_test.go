@@ -119,6 +119,108 @@ func TestTranspileQuotedNonReservedIdentifiers(t *testing.T) {
 	}
 }
 
+// TestTranspileAlterTableColumnDefQuoting verifies that ALTER TABLE column
+// definitions get the same target-dialect quote restyle as CREATE TABLE
+// (regression: backticks leaked into PostgreSQL output — and worse, the whole
+// statement previously collapsed to just "ALTER" because the formatter had no
+// case for the parser's AlterStatement node).
+func TestTranspileAlterTableColumnDefQuoting(t *testing.T) {
+	// MySQL → PG: quoted column defs restyle to double quotes, no backticks.
+	pg := []struct{ in, wantContains string }{
+		{"ALTER TABLE t ADD COLUMN `MyCol` INT", `"MyCol"`},
+		{"ALTER TABLE t ADD COLUMN `order` INT", `"order"`},
+		{"ALTER TABLE t ADD COLUMN `MyCol` INT NOT NULL", `"MyCol"`},
+	}
+	for _, c := range pg {
+		out, err := transpiler.Transpile(c.in, keywords.DialectMySQL, keywords.DialectPostgreSQL)
+		if err != nil {
+			t.Errorf("Transpile(%q): %v", c.in, err)
+			continue
+		}
+		if !strings.HasPrefix(out, "ALTER TABLE") {
+			t.Errorf("Transpile(%q) = %q, statement lost (want ALTER TABLE ...)", c.in, out)
+		}
+		if !strings.Contains(out, c.wantContains) {
+			t.Errorf("Transpile(%q) = %q, want contains %q", c.in, out, c.wantContains)
+		}
+		if strings.Contains(out, "`") {
+			t.Errorf("Transpile(%q) = %q, backticks leaked into PostgreSQL output", c.in, out)
+		}
+	}
+	// MySQL target keeps backticks.
+	out, err := transpiler.Transpile("ALTER TABLE t ADD COLUMN `MyCol` INT", keywords.DialectMySQL, keywords.DialectMySQL)
+	if err != nil {
+		t.Fatalf("Transpile(ALTER TABLE MySQL target): %v", err)
+	}
+	if !strings.Contains(out, "`MyCol`") {
+		t.Errorf("Transpile(ALTER TABLE MySQL target) = %q, want contains `MyCol`", out)
+	}
+}
+
+// TestTranspileQuotedAsteriskIdentifier verifies that a source-quoted `*`
+// identifier renders quoted (e.g. SELECT `*`) instead of collapsing into the
+// bare all-columns wildcard, while unquoted * and qualified t.* keep their
+// existing rendering.
+func TestTranspileQuotedAsteriskIdentifier(t *testing.T) {
+	// MySQL → PG: quoted `*` keeps quoting.
+	out, err := transpiler.Transpile("SELECT `*` FROM t", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT `*` FROM t", err)
+	}
+	if !strings.Contains(out, `"*"`) {
+		t.Errorf("Transpile(SELECT `*` FROM t) = %q, want contains %q", out, `"*"`)
+	}
+	if strings.Contains(out, "SELECT * FROM") {
+		t.Errorf("Transpile(SELECT `*` FROM t) = %q, quoted asterisk collapsed to bare wildcard", out)
+	}
+	// MySQL → MySQL: backticks preserved.
+	out, err = transpiler.Transpile("SELECT `*` FROM t", keywords.DialectMySQL, keywords.DialectMySQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT `*` FROM t", err)
+	}
+	if !strings.Contains(out, "`*`") {
+		t.Errorf("Transpile(SELECT `*` FROM t) = %q, want contains `*`", out)
+	}
+	// Unquoted wildcard still renders bare.
+	out, err = transpiler.Transpile("SELECT * FROM t", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT * FROM t", err)
+	}
+	if !strings.Contains(out, "SELECT * FROM") {
+		t.Errorf("Transpile(SELECT * FROM t) = %q, unquoted wildcard must stay bare", out)
+	}
+	// Qualified asterisk keeps a bare asterisk with a quoted qualifier.
+	out, err = transpiler.Transpile("SELECT `t`.* FROM t", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT `t`.* FROM t", err)
+	}
+	if !strings.Contains(out, `"t".*`) {
+		t.Errorf("Transpile(SELECT `t`.* FROM t) = %q, want contains %q", out, `"t".*`)
+	}
+}
+
+// TestTranspileMySQLReservedPersist verifies that PERSIST — an official MySQL
+// 8.0 reserved word that GoSQLX does not tokenize, so it parses as a bare
+// identifier — is backtick-quoted on a MySQL target (regression: it rendered
+// bare, which is invalid MySQL), and stays bare on a PostgreSQL target where
+// it is not reserved.
+func TestTranspileMySQLReservedPersist(t *testing.T) {
+	out, err := transpiler.Transpile("SELECT persist FROM t", keywords.DialectMySQL, keywords.DialectMySQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT persist FROM t", err)
+	}
+	if !strings.Contains(out, "`persist`") {
+		t.Errorf("Transpile(SELECT persist FROM t) = %q, want contains `persist`", out)
+	}
+	out, err = transpiler.Transpile("SELECT persist FROM t", keywords.DialectMySQL, keywords.DialectPostgreSQL)
+	if err != nil {
+		t.Fatalf("Transpile(%q): %v", "SELECT persist FROM t", err)
+	}
+	if !strings.Contains(out, "SELECT persist FROM t") {
+		t.Errorf("Transpile(SELECT persist FROM t) = %q, want bare persist on PG target", out)
+	}
+}
+
 // TestTranspileMySQLToPGRoundtripStable verifies that the MySQL→PG output is
 // stable: transpiling it again (PG→PG) yields the same SQL with no additional
 // quoting applied.
