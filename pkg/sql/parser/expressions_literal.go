@@ -269,12 +269,10 @@ func (p *Parser) parsePrimaryExpression() (ast.Expression, error) {
 		return &ast.UserVariable{Name: value}, nil
 	}
 
-	if p.isType(models.TokenTypePlaceholder) ||
-		(p.dialect == string(keywords.DialectMySQL) && p.isType(models.TokenTypeQuestion)) {
-		// Handle SQL placeholders (e.g., $1, $2 for PostgreSQL; @param for SQL Server).
-		// In the MySQL dialect "?" is a parameter placeholder (JDBC style); in the
-		// PostgreSQL dialect "?" is the JSONB existence operator and is parsed by
-		// the operator path instead.
+	if p.isType(models.TokenTypePlaceholder) {
+		// Handle SQL placeholders (e.g., $1, $2 for PostgreSQL; @param for
+		// SQL Server; ? for MySQL/MariaDB/SQLite — tokenized as placeholder
+		// by the tokenizer for those dialects)
 		value := p.currentToken.Token.Value
 		p.advance()
 		return &ast.LiteralValue{Value: value, Type: "placeholder"}, nil
